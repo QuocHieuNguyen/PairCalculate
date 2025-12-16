@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Forex Position Size Calculator</title>
+
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        background: #0f172a;
+        color: #e5e7eb;
+        padding: 20px;
+    }
+
+    h1 { margin-bottom: 10px; }
+
+    .container {
+        max-width: 1100px;
+        margin: auto;
+    }
+
+    .form {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px;
+        margin-bottom: 20px;
+        background: #020617;
+        padding: 15px;
+        border-radius: 8px;
+    }
+
+    label {
+        font-size: 14px;
+        color: #cbd5f5;
+    }
+
+    input, select, button {
+        width: 100%;
+        padding: 8px;
+        border-radius: 4px;
+        border: none;
+        margin-top: 4px;
+        font-size: 14px;
+    }
+
+    input, select {
+        background: #020617;
+        color: white;
+        border: 1px solid #1e293b;
+    }
+
+    button {
+        background: #2563eb;
+        color: white;
+        font-weight: bold;
+        cursor: pointer;
+        grid-column: span 2;
+    }
+
+    button:hover { background: #1d4ed8; }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 20px;
+        font-size: 14px;
+    }
+
+    th, td {
+        padding: 8px;
+        border: 1px solid #1e293b;
+        text-align: center;
+    }
+
+    th { background: #020617; }
+    tbody tr:nth-child(even) { background: #020617; }
+
+    .price {
+        font-weight: bold;
+        color: #38bdf8;
+    }
+
+    .hidden {
+        display: none;
+    }
+</style>
+</head>
+
+<body>
+<div class="container">
+<h1>Forex Position Size Calculator</h1>
+
+<div class="form">
+
+    <div>
+        <label>Pair</label>
+        <select id="pair">
+            <option value="XAUUSD">XAUUSD</option>
+            <option value="USDJPY">USDJPY</option>
+            <option value="AUDUSD">AUDUSD</option>
+            <option value="EURJPY">EURJPY</option>
+            <option value="GBPJPY">GBPJPY</option>
+            <option value="EURUSD">EURUSD</option>
+        </select>
+    </div>
+
+    <div>
+        <label>Price Source</label>
+        <select id="priceSource" onchange="toggleManualPrice()">
+            <option value="auto">Auto (Fetch API)</option>
+            <option value="manual">Manual</option>
+        </select>
+    </div>
+
+    <div id="manualPriceBox" class="hidden">
+        <label>Manual Current Price</label>
+        <input type="number" id="manualPrice" step="0.00001" />
+    </div>
+
+    <div>
+        <label>Money to Lose (USD)</label>
+        <input type="number" id="risk" value="10" />
+    </div>
+
+    <div>
+        <label>Stop Loss Price</label>
+        <input type="number" id="stopLoss" step="0.00001" />
+    </div>
+
+    <div>
+        <label>Leverage (Margin)</label>
+        <select id="leverage">
+            <option value="1">x1</option>
+            <option value="2">x2</option>
+            <option value="5">x5</option>
+            <option value="10">x10</option>
+            <option value="20">x20</option>
+            <option value="50">x50</option>
+            <option value="100">x100</option>
+        </select>
+    </div>
+
+    <button onclick="calculate()">Calculate & Append</button>
+</div>
+
+<table>
+<thead>
+<tr>
+    <th>Pair</th>
+    <th>Current Price</th>
+    <th>Stop Loss</th>
+    <th>Risk ($)</th>
+    <th>Leverage</th>
+    <th>Position Size (Lots)</th>
+</tr>
+</thead>
+<tbody id="resultTable"></tbody>
+</table>
+</div>
+
+<script>
+function toggleManualPrice() {
+    const source = document.getElementById("priceSource").value;
+    document.getElementById("manualPriceBox")
+        .classList.toggle("hidden", source !== "manual");
+}
+
+async function fetchPrice(pair) {
+    const map = {
+        "EURUSD": { base: "EUR", quote: "USD" },
+        "USDJPY": { base: "USD", quote: "JPY" },
+        "AUDUSD": { base: "AUD", quote: "USD" },
+        "EURJPY": { base: "EUR", quote: "JPY" },
+        "GBPJPY": { base: "GBP", quote: "JPY" }
+    };
+
+    if (pair === "XAUUSD") {
+        const res = await fetch(
+          "https://api.allorigins.win/raw?url=https://stooq.com/q/l/?s=xauusd&i=d"
+        );
+        const text = await res.text();
+        return parseFloat(text.trim().split("\n")[1].split(",")[5]);
+    }
+
+    const { base, quote } = map[pair];
+    const res = await fetch(`https://open.er-api.com/v6/latest/${base}`);
+    const data = await res.json();
+    return data.rates[quote];
+}
+
+function pipValue(pair) {
+    if (pair.includes("JPY")) return 0.01;
+    if (pair === "XAUUSD") return 0.1;
+    return 0.0001;
+}
+
+async function calculate() {
+    const pair = document.getElementById("pair").value;
+    const risk = parseFloat(document.getElementById("risk").value);
+    const stopLoss = parseFloat(document.getElementById("stopLoss").value);
+    const leverage = parseFloat(document.getElementById("leverage").value);
+    const source = document.getElementById("priceSource").value;
+
+    if (!risk || !stopLoss) {
+        alert("Please fill all fields");
+        return;
+    }
+
+    let price;
+    if (source === "manual") {
+        price = parseFloat(document.getElementById("manualPrice").value);
+        if (!price) {
+            alert("Please enter manual price");
+            return;
+        }
+    } else {
+        price = await fetchPrice(pair);
+    }
+
+    const stopDistance = Math.abs(price - stopLoss);
+    // const valuePerLot = stopDistance / pip * 10;
+    const lotSize = (risk / stopDistance) / leverage * price;
+
+    const row = `
+        <tr>
+            <td>${pair}</td>
+            <td class="price">${price.toFixed(5)}</td>
+            <td>${stopLoss}</td>
+            <td>$${risk}</td>
+            <td>x${leverage}</td>
+            <td>${lotSize.toFixed(3)}</td>
+        </tr>
+    `;
+
+    document.getElementById("resultTable")
+        .insertAdjacentHTML("beforeend", row);
+}
+</script>
+</body>
+</html>
